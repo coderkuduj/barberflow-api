@@ -2,6 +2,7 @@ package middleware
 
 import (
 	"bytes"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -105,5 +106,66 @@ func TestStatusDefaultsToOK(t *testing.T) {
 	out := buf.String()
 	if !strings.Contains(out, `"status":200`) {
 		t.Errorf("log did not record default 200 status: %q", out)
+	}
+}
+
+func TestRecoveryCatchesPanic(t *testing.T) {
+	var buf bytes.Buffer
+	logger, _ := logging.New(logging.Options{Output: &buf, Level: "error"})
+	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		panic("boom")
+	})
+	h := Recovery(logger)(next)
+
+	req := httptest.NewRequest(http.MethodGet, "/x", nil)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusInternalServerError {
+		t.Errorf("status = %d, want %d", rec.Code, http.StatusInternalServerError)
+	}
+	body := rec.Body.String()
+	if !strings.Contains(body, `"error":"internal_error"`) {
+		t.Errorf("body missing internal_error code: %q", body)
+	}
+	if strings.Contains(body, "boom") || strings.Contains(body, "panic") {
+		t.Error("response leaked panic value")
+	}
+	out := buf.String()
+	if !strings.Contains(out, "panic recovered") {
+		t.Error("log did not record panic recovery")
+	}
+}
+
+func TestBodyLimitRejectsOversized(t *testing.T) {
+	const limit int64 = 10
+	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, err := io.ReadAll(r.Body)
+		if err != nil && strings.Contains(err.Error(), "too large") {
+			w.WriteHeader(http.StatusRequestEntityTooLarge)
+			return
+		}
+		if err != nil {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+	})
+	h := BodyLimit(limit)(next)
+
+	// Within limit: OK.
+	req := httptest.NewRequest(http.MethodPost, "/x", strings.NewReader("short"))
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Errorf("within-limit status = %d, want %d", rec.Code, http.StatusOK)
+	}
+
+	// Over limit: 413.
+	req = httptest.NewRequest(http.MethodPost, "/x", strings.NewReader("this-body-is-way-too-long"))
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusRequestEntityTooLarge {
+		t.Errorf("oversized status = %d, want %d", rec.Code, http.StatusRequestEntityTooLarge)
 	}
 }

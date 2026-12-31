@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -91,5 +92,24 @@ func TestUnknownRouteReturns404(t *testing.T) {
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusNotFound {
 		t.Errorf("status = %d, want %d", res.StatusCode, http.StatusNotFound)
+	}
+}
+
+func TestGracefulShutdown(t *testing.T) {
+	srv := testServer(t)
+	done := make(chan error, 1)
+	go func() {
+		done <- srv.ListenAndServe()
+	}()
+	// Allow the server to begin listening.
+	time.Sleep(50 * time.Millisecond)
+
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := srv.Shutdown(shutdownCtx); err != nil {
+		t.Fatalf("Shutdown error: %v", err)
+	}
+	if err := <-done; err != http.ErrServerClosed {
+		t.Errorf("ListenAndServe returned %v, want http.ErrServerClosed", err)
 	}
 }

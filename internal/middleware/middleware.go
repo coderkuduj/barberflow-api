@@ -7,11 +7,13 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
 	"time"
 
+	httperr "github.com/swalihu/barberflow-api/internal/http"
 	"github.com/swalihu/barberflow-api/internal/logging"
 )
 
@@ -93,6 +95,38 @@ func Logging(logger *logging.Logger) func(http.Handler) http.Handler {
 				"status", rw.code,
 				"duration", time.Since(start).String(),
 			)
+		})
+	}
+}
+
+// Recovery recovers from panics in downstream handlers, logs the incident with
+// the request ID, and returns a 500 with a client-safe message. The panic
+// value and stack trace are never sent to the client.
+func Recovery(logger *logging.Logger) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			defer func() {
+				if rec := recover(); rec != nil {
+					logger.Error("panic recovered",
+						"request_id", GetRequestID(r.Context()),
+						"panic", fmt.Sprint(rec),
+					)
+					httperr.WriteAppError(w, httperr.InternalError(errors.New("internal panic")), GetRequestID(r.Context()))
+				}
+			}()
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
+// BodyLimit rejects requests whose body exceeds maxBytes with a 413. It wraps
+// the request body so any read past the limit fails with an oversized-body
+// error.
+func BodyLimit(maxBytes int64) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			r.Body = http.MaxBytesReader(w, r.Body, maxBytes)
+			next.ServeHTTP(w, r)
 		})
 	}
 }

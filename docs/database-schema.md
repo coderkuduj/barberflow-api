@@ -130,7 +130,7 @@ CREATE TABLE services (
     description TEXT,
     duration    INTEGER NOT NULL CHECK (duration > 0),
     price       INTEGER NOT NULL CHECK (price >= 0),
-    currency    TEXT NOT NULL DEFAULT 'USD',
+    currency    TEXT NOT NULL DEFAULT 'NGN',
     is_active   BOOLEAN NOT NULL DEFAULT TRUE,
     created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
@@ -138,7 +138,7 @@ CREATE TABLE services (
 ```
 
 - `duration` constrained to positive integers (minutes).
-- `price` stored as integer minor units (cents), non-negative.
+- `price` stored as integer minor units (kobos), non-negative.
 - `currency` explicit; `is_active` for active status.
 
 ## Customers

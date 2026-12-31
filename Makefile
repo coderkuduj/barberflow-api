@@ -21,6 +21,7 @@ SRC     := ./cmd/api
 all: build
 
 build:
+	mkdir -p $(dir $(BINARY))
 	$(GO) build -o $(BINARY) $(SRC)
 
 run:

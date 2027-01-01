@@ -25,7 +25,7 @@ func testServer(t *testing.T) *Server {
 	if err != nil {
 		t.Fatalf("logging.New error: %v", err)
 	}
-	return New(cfg, logger)
+	return New(cfg, logger, nil)
 }
 
 func TestHealthEndpointReturnsOK(t *testing.T) {
@@ -92,6 +92,40 @@ func TestUnknownRouteReturns404(t *testing.T) {
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusNotFound {
 		t.Errorf("status = %d, want %d", res.StatusCode, http.StatusNotFound)
+	}
+}
+
+func TestReadinessReturns503WhenDBDown(t *testing.T) {
+	// testServer builds with a nil pool, simulating a database outage.
+	srv := testServer(t)
+	ts := httptest.NewServer(srv.Handler)
+	defer ts.Close()
+
+	// Liveness stays up without contacting dependencies.
+	live, err := http.Get(ts.URL + "/health/live")
+	if err != nil {
+		t.Fatalf("GET /health/live error: %v", err)
+	}
+	defer live.Body.Close()
+	if live.StatusCode != http.StatusOK {
+		t.Errorf("liveness status = %d, want %d", live.StatusCode, http.StatusOK)
+	}
+
+	// Readiness reports not ready when the database is unreachable.
+	ready, err := http.Get(ts.URL + "/health/ready")
+	if err != nil {
+		t.Fatalf("GET /health/ready error: %v", err)
+	}
+	defer ready.Body.Close()
+	if ready.StatusCode != http.StatusServiceUnavailable {
+		t.Errorf("readiness status = %d, want %d", ready.StatusCode, http.StatusServiceUnavailable)
+	}
+	body, err := io.ReadAll(ready.Body)
+	if err != nil {
+		t.Fatalf("read body error: %v", err)
+	}
+	if !strings.Contains(string(body), `"status":"not ready"`) {
+		t.Errorf("readiness body = %q, want not ready", body)
 	}
 }
 

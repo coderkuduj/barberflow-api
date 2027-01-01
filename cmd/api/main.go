@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"log"
 	"net/http"
 	"os"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/swalihu/barberflow-api/internal/config"
+	"github.com/swalihu/barberflow-api/internal/db"
 	"github.com/swalihu/barberflow-api/internal/logging"
 	"github.com/swalihu/barberflow-api/internal/server"
 )
@@ -28,13 +30,18 @@ func main() {
 		log.Fatalf("logging error: %v", err)
 	}
 
-	srv := server.New(cfg, logger)
-	logger.Info("starting BarberFlow API", "addr", cfg.HTTPAddr, "env", cfg.AppEnv)
-
-	// Graceful shutdown: on SIGINT/SIGTERM, shut down the HTTP server within a
-	// bounded timeout so in-flight work can drain.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+
+	pool, err := db.Open(ctx, db.DefaultConfig(dsnFromEnv(cfg)))
+	if err != nil {
+		logger.Error("database pool startup failed", "err", err)
+		os.Exit(1)
+	}
+	defer pool.Close()
+
+	srv := server.New(cfg, logger, pool)
+	logger.Info("starting BarberFlow API", "addr", cfg.HTTPAddr, "env", cfg.AppEnv)
 
 	go func() {
 		<-ctx.Done()
@@ -51,4 +58,11 @@ func main() {
 		os.Exit(1)
 	}
 	logger.Info("server stopped")
+}
+
+func dsnFromEnv(cfg *config.Config) string {
+	return fmt.Sprintf(
+		"host=%s port=%d user=%s password=%s dbname=%s sslmode=%s",
+		cfg.DBHost, cfg.DBPort, cfg.DBUser, cfg.DBPassword, cfg.DBName, cfg.DBSSLMode,
+	)
 }

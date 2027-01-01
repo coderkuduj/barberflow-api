@@ -66,3 +66,21 @@ func TestCloseReleasesPool(t *testing.T) {
 		t.Errorf("second Close: %v", err)
 	}
 }
+
+func TestReadinessCheckerFailsOnOutage(t *testing.T) {
+	// A nil pool simulates a database outage / uninitialized pool.
+	checker := NewPostgresReadinessChecker(nil)
+	if err := checker.Check(context.Background()); err == nil {
+		t.Error("expected readiness check to fail on outage")
+	}
+	if checker.Name() != "postgres" {
+		t.Errorf("Name = %q, want %q", checker.Name(), "postgres")
+	}
+
+	// A pool with a nil underlying db also fails.
+	emptyPool := &Pool{}
+	checker = NewPostgresReadinessChecker(emptyPool)
+	if err := checker.Check(context.Background()); err == nil {
+		t.Error("expected readiness check to fail with nil pool db")
+	}
+}

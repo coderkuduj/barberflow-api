@@ -81,3 +81,13 @@ func (p *Pool) Close() error {
 func (p *Pool) DB() *sql.DB {
 	return p.db
 }
+
+// Ping checks database connectivity within the given context. Used by the
+// readiness check to distinguish a live process from one that can serve
+// traffic because its database is reachable.
+func (p *Pool) Ping(ctx context.Context) error {
+	if p == nil || p.db == nil {
+		return fmt.Errorf("pool not initialized")
+	}
+	return p.db.PingContext(ctx)
+}

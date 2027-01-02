@@ -39,8 +39,58 @@ func TestStatusValidate(t *testing.T) {
 	}
 }
 
+func TestNewTenantRejectsEmptyID(t *testing.T) {
+	if _, err := NewTenant("", "Main Street Barbers"); !errors.Is(err, ErrEmptyTenantID) {
+		t.Errorf("NewTenant with empty id = %v, want ErrEmptyTenantID", err)
+	}
+}
+
+func TestNewTenantRejectsEmptyName(t *testing.T) {
+	if _, err := NewTenant("t-1", ""); !errors.Is(err, ErrEmptyTenantName) {
+		t.Errorf("NewTenant with empty name = %v, want ErrEmptyTenantName", err)
+	}
+}
+
+func TestSetStatusRejectsInvalidStatus(t *testing.T) {
+	tnt, err := NewTenant("t-1", "Main Street Barbers")
+	if err != nil {
+		t.Fatalf("NewTenant error: %v", err)
+	}
+	if err := tnt.SetStatus(Status("bogus")); err == nil {
+		t.Error("SetStatus(\"bogus\") = nil, want error")
+	}
+	if !tnt.IsActive() {
+		t.Error("tenant status changed despite invalid SetStatus")
+	}
+}
+
+func TestSetStatusAcceptsValidStatus(t *testing.T) {
+	tnt, err := NewTenant("t-1", "Main Street Barbers")
+	if err != nil {
+		t.Fatalf("NewTenant error: %v", err)
+	}
+	if err := tnt.SetStatus(Suspended); err != nil {
+		t.Errorf("SetStatus(Suspended) error: %v", err)
+	}
+	if !tnt.IsSuspended() {
+		t.Error("tenant not suspended after SetStatus(Suspended)")
+	}
+	if tnt.Status() != Suspended {
+		t.Errorf("Status() = %q, want %q", tnt.Status(), Suspended)
+	}
+	if err := tnt.SetStatus(Active); err != nil {
+		t.Errorf("SetStatus(Active) error: %v", err)
+	}
+	if !tnt.IsActive() {
+		t.Error("tenant not active after SetStatus(Active)")
+	}
+}
+
 func TestNewTenantIsActive(t *testing.T) {
-	tnt := NewTenant("t-1", "Main Street Barbers")
+	tnt, err := NewTenant("t-1", "Main Street Barbers")
+	if err != nil {
+		t.Fatalf("NewTenant error: %v", err)
+	}
 	if tnt.ID != "t-1" {
 		t.Errorf("ID = %q, want %q", tnt.ID, "t-1")
 	}
@@ -65,7 +115,10 @@ func TestNewTenantIsActive(t *testing.T) {
 }
 
 func TestSuspendAndReactivate(t *testing.T) {
-	tnt := NewTenant("t-1", "Main Street Barbers")
+	tnt, err := NewTenant("t-1", "Main Street Barbers")
+	if err != nil {
+		t.Fatalf("NewTenant error: %v", err)
+	}
 
 	time.Sleep(time.Millisecond) // ensure the clock advances
 	tnt.Suspend()

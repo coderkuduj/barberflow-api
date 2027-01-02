@@ -7,6 +7,7 @@
 package tenant
 
 import (
+	"errors"
 	"fmt"
 	"time"
 )
@@ -46,47 +47,77 @@ func (s Status) Validate() error {
 	}
 }
 
+var (
+	// ErrEmptyTenantID is returned when a tenant is created without an id.
+	ErrEmptyTenantID = errors.New("tenant id is required")
+	// ErrEmptyTenantName is returned when a tenant is created without a name.
+	ErrEmptyTenantName = errors.New("tenant name is required")
+)
+
 // Tenant is the domain model for a barbershop business (tenant).
 type Tenant struct {
 	ID        string
 	Name      string
-	Status    Status
+	status    Status
 	CreatedAt time.Time
 	UpdatedAt time.Time
 }
 
-// NewTenant builds a new tenant in the active state.
-func NewTenant(id, name string) Tenant {
+// Status returns the tenant's current lifecycle status.
+func (t *Tenant) Status() Status {
+	return t.status
+}
+
+// SetStatus transitions the tenant to a new lifecycle status after validating
+// it. Invalid statuses are rejected and leave the tenant unchanged.
+func (t *Tenant) SetStatus(s Status) error {
+	if err := s.Validate(); err != nil {
+		return err
+	}
+	t.status = s
+	t.UpdatedAt = time.Now()
+	return nil
+}
+
+// NewTenant builds a new tenant in the active state. It rejects empty id or
+// name values.
+func NewTenant(id, name string) (Tenant, error) {
+	if id == "" {
+		return Tenant{}, ErrEmptyTenantID
+	}
+	if name == "" {
+		return Tenant{}, ErrEmptyTenantName
+	}
 	now := time.Now()
 	return Tenant{
 		ID:        id,
 		Name:      name,
-		Status:    Active,
+		status:    Active,
 		CreatedAt: now,
 		UpdatedAt: now,
-	}
+	}, nil
 }
 
 // Suspend transitions the tenant to the suspended state.
 func (t *Tenant) Suspend() {
-	t.Status = Suspended
+	t.status = Suspended
 	t.UpdatedAt = time.Now()
 }
 
 // Reactivate transitions the tenant back to the active state.
 func (t *Tenant) Reactivate() {
-	t.Status = Active
+	t.status = Active
 	t.UpdatedAt = time.Now()
 }
 
 // IsActive reports whether the tenant is active.
 func (t *Tenant) IsActive() bool {
-	return t.Status.IsActive()
+	return t.status.IsActive()
 }
 
 // IsSuspended reports whether the tenant is suspended.
 func (t *Tenant) IsSuspended() bool {
-	return t.Status.IsSuspended()
+	return t.status.IsSuspended()
 }
 
 // rowScanner is satisfied by *sql.Row and test doubles, allowing Tenant.Scan
@@ -102,8 +133,7 @@ func (t *Tenant) Scan(row rowScanner) error {
 	if err := row.Scan(&t.ID, &t.Name, &status, &t.CreatedAt, &t.UpdatedAt); err != nil {
 		return fmt.Errorf("scan tenant: %w", err)
 	}
-	t.Status = Status(status)
-	if err := t.Status.Validate(); err != nil {
+	if err := t.SetStatus(Status(status)); err != nil {
 		return fmt.Errorf("invalid tenant status: %w", err)
 	}
 	return nil
